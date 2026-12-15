@@ -23,6 +23,9 @@ extern char **environ;
 
 #define DEB_MAX 64
 
+/* Written to as the tarball is extracted, read back by restore. */
+static char g_manifest_path[512];
+
 static void append(char *buf, size_t cap, const char *fmt, ...) {
     size_t len = strlen(buf);
     if (len >= cap - 1) return;
@@ -136,6 +139,11 @@ bool gtr_extract_tar(const char *tarpath, const char *dest) {
 
         char full[1024];
         snprintf(full, sizeof full, "%s/%s", dest, rel);
+
+        if (g_manifest_path[0]) {
+            FILE *mf = fopen(g_manifest_path, "a");
+            if (mf) { fprintf(mf, "%s\n", full); fclose(mf); }
+        }
 
         if (type == '5') {
             if (mkpath(full) != 0 ||
@@ -300,7 +308,10 @@ GTRPostResult gtr_post_stage(const char *dir) {
                "bootstrap: no .tar in %s (drop bootstrap.tar there)\n", dir);
         return r;
     }
+    mkdir("/var/lib/gat0r", 0755);
+    snprintf(g_manifest_path, sizeof g_manifest_path, "/var/lib/gat0r/bootstrap.files");
     r.bootstrap = gtr_extract_tar(tar, "/");
+    g_manifest_path[0] = '\0';
     append(r.message, sizeof r.message, "bootstrap: %s\n", r.bootstrap ? "extracted" : "failed");
 
     if (!r.bootstrap) {
@@ -326,4 +337,122 @@ GTRPostResult gtr_post_stage(const char *dir) {
            uicache ? "uicache" : "no uicache",
            ldrestart ? " + ldrestart" : "");
     return r;
+}
+/* --------------------------------------------------------------- bootlogo */
+
+static const char *kLogoPaths[] = {
+    "/System/Library/PrivateFrameworks/ProgressUI.framework/apple-logo.png",
+    "/System/Library/PrivateFrameworks/ProgressUI.framework/apple-logo@2x.png",
+    "/System/Library/PrivateFrameworks/ProgressUI.framework/apple-logo@3x.png",
+    "/System/Library/CoreServices/SpringBoard.app/apple-logo.png",
+    "/System/Library/CoreServices/apple-logo.png",
+    NULL
+};
+
+static bool copy_file(const char *from, const char *to) {
+    FILE *in = fopen(from, "rb");
+    if (!in) return false;
+    FILE *out = fopen(to, "wb");
+    if (!out) { fclose(in); return false; }
+    char buf[8192];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
+    fclose(in);
+    fclose(out);
+    return true;
+}
+
+/* Replaces the boot logo wherever this build keeps it, backing up originals
+ * under /var/lib/gat0r/bootlogo so restore can put them back. */
+int gtr_apply_bootlogo(const char *png, char *msg, size_t cap) {
+    if (access(png, R_OK) != 0) {
+        append(msg, cap, "bootlogo: %s missing\n", png);
+        return 0;
+    }
+    mkdir("/var/lib/gat0r/bootlogo", 0755);
+    char map[512];
+    snprintf(map, sizeof map, "/var/lib/gat0r/bootlogo.map");
+    int replaced = 0;
+    for (int i = 0; kLogoPaths[i]; i++) {
+        if (access(kLogoPaths[i], F_OK) != 0) continue;
+        char backup[600];
+        snprintf(backup, sizeof backup, "/var/lib/gat0r/bootlogo/%d.img", i);
+        if (copy_file(kLogoPaths[i], backup)) {
+            FILE *mf = fopen(map, "a");
+            if (mf) { fprintf(mf, "%s\t%s\n", kLogoPaths[i], backup); fclose(mf); }
+        }
+        if (copy_file(png, kLogoPaths[i])) {
+            append(msg, cap, "bootlogo: replaced %s\n", kLogoPaths[i]);
+            replaced++;
+        }
+    }
+    if (!replaced)
+        append(msg, cap, "bootlogo: no known apple-logo path on this build\n");
+    return replaced;
+}
+
+/* ---------------------------------------------------------------- restore */
+
+static int cmp_desc(const void *a, const void *b) {
+    return -strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* Deletes exactly what the bootstrap manifest lists, then puts the original 
+ * boot logo files back. Nothing outside the manifest is touched. */
+bool gtr_restore_rootfs(char *msg, size_t cap) {
+    FILE *mf = fopen("/var/lib/gat0r/bootstrap.files", "r");
+    int removed = 0, failed = 0;
+    if (mf) {
+        char *lines[8192];
+        size_t n = 0;
+        char line[1024];
+        while (fgets(line, sizeof line, mf) && n < 8192) {
+            size_t l = strlen(line);
+            while (l && (line[l-1] == '\n' || line[l-1] == '\r')) line[--l] = 0;
+            if (l) lines[n++] = strdup(line);
+        }
+        fclose(mf);
+        qsort(lines, n, sizeof lines[0], cmp_desc);
+        for (size_t i = 0; i < n; i++) {
+            if (unlink(lines[i]) == 0 || rmdir(lines[i]) == 0) removed++;
+            else failed++;
+            free(lines[i]);
+        }
+        unlink("/var/lib/gat0r/bootstrap.files");
+    }
+
+    FILE *map = fopen("/var/lib/gat0r/bootlogo.map", "r");
+    if (map) {
+        char target[512], backup[600];
+        while (fscanf(map, "%511s\t%599s", target, backup) == 2) {
+            if (copy_file(backup, target)) removed++;
+            unlink(backup);
+        }
+        fclose(map);
+    }
+    unlink("/var/lib/gat0r/bootlogo.map");
+    rmdir("/var/lib/gat0r/bootlogo");
+
+    const char *uicache = tool("/usr/bin/uicache", "/bin/uicache");
+    if (uicache) { char *argv[] = { (char *)uicache, "-a", NULL }; run(argv); }
+    const char *ldrestart = tool("/usr/bin/ldrestart", "/usr/sbin/ldrestart");
+    if (ldrestart) { char *argv[] = { (char *)ldrestart, NULL }; run(argv); }
+
+    append(msg, cap, "restore: %d entries removed, %d skipped\n", removed, failed);
+    return failed == 0;
+}
+
+/* ------------------------------------------------------------------ state */
+
+bool gtr_state_read(const char *path) {
+    return access(path, F_OK) == 0;
+}
+
+void gtr_state_write(const char *path, bool jailed) {
+    if (jailed) {
+        FILE *f = fopen(path, "w");
+        if (f) { fputs("jailbroken\n", f); fclose(f); }
+    } else {
+        unlink(path);
+    }
 }

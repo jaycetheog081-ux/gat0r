@@ -18,11 +18,11 @@ struct Gat0rDiagnostics {
             "",
             "BACKEND STATUS",
             "--------------",
-            "Exploit backend: NOT CONNECTED",
-            "Kernel operations: DISABLED",
-            "Bootstrap: NOT INSTALLED",
-            "Package manager: NOT CONFIGURED",
-            "Tweak injection: NOT CONFIGURED",
+            "Exploit backend: machswap2 (vendored, compiled)",
+            "Kernel operations: available after a run",
+            "Bootstrap: see the post-exploit log",
+            "Package manager: Sileo via packages.txt",
+            "Tweak injection: not implemented",
             "",
             "DIAGNOSTIC COMPLETE"
         ].joined(separator: "\n")

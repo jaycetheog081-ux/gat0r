@@ -43,6 +43,10 @@ final class GTRLogger {
         }
     }
 
+    func contents() -> String {
+        return entries().joined(separator: "\n")
+    }
+
     func entries() -> [String] {
 
         return queue.sync {

@@ -1,71 +1,106 @@
 import Foundation
 
-struct JailbreakCoordinator {
+/// One place that decides what state the device is in and runs the two long
+/// operations. The UI asks it; it never guesses.
+final class JailbreakCoordinator {
 
     static let shared = JailbreakCoordinator()
 
     private init() {}
 
-    /// Where the user drops bootstrap.tar and a package-manager .deb.
-    private var bootstrapDirectory: String {
-        let docs = FileManager.default.urls(for: .documentDirectory,
-                                            in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("bootstrap", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir,
-                                                 withIntermediateDirectories: true)
+    private var documents: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    /// Drop bootstrap.tar / packages.txt / *.deb here.
+    var bootstrapDirectory: String {
+        let dir = documents.appendingPathComponent("bootstrap", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }
 
+    private var statePath: String {
+        documents.appendingPathComponent("gat0r.state").path
+    }
+
+    var isJailbroken: Bool { gtr_state_read(statePath) }
+
+    // MARK: - jailbreak
+
     func start(completion: @escaping (Bool, String) -> Void) {
-        GTRLogger.shared.log("Jailbreak request received.")
+        GTRLogger.shared.log("jawbite requested")
 
         let device = DeviceInfo.current
         guard device.isCompatible else {
-            let message = "This device does not match gat0r's iOS 11.0-11.4.1 ARM64 target."
-            GTRLogger.shared.log("Rejected: \(message)")
+            let message = "This device is outside gat0r's iOS 11.0-11.4.1 ARM64 target."
+            GTRLogger.shared.log("rejected: \(message)")
             DispatchQueue.main.async { completion(false, message) }
             return
         }
 
         let bootstrapDir = bootstrapDirectory
+        let bootlogo = Bundle.main.path(forResource: "alligator-1024", ofType: "png")
+            ?? Bundle.main.path(forResource: "alligator-512", ofType: "png")
 
         DispatchQueue.global(qos: .userInitiated).async {
-            GTRLogger.shared.log("Starting machswap2 backend.")
             let result = machswap2_run()
-
             guard result.success else {
                 let message = String(cString: result.error_msg)
-                GTRLogger.shared.log("Backend failed: \(message)")
+                GTRLogger.shared.log("backend failed: \(message)")
                 DispatchQueue.main.async { completion(false, message) }
                 return
             }
 
             let kbase = String(format: "0x%llx", result.kbase)
-            GTRLogger.shared.log("tfp0 acquired. kbase \(kbase), uid \(result.uid)")
+            GTRLogger.shared.log("tfp0 held, kbase \(kbase), uid \(result.uid)")
 
             var lines = [
-                "KERNEL ACCESS",
-                "-------------",
+                "SWAMP ACCESS",
+                "------------",
                 "tfp0: held",
                 "kbase: \(kbase)",
                 "uid: \(result.uid)"
             ]
 
-            // With kernel access and root, run the post-exploitation stages.
             var post = GTRPostResult()
             if result.uid == 0 {
                 post = gtr_post_stage(bootstrapDir)
-                let detail = String(cString: gtr_post_text(&post))
-                GTRLogger.shared.log(detail)
                 lines.append("")
-                lines.append(detail)
+                lines.append(String(cString: gtr_post_text(&post)))
+
+                if let logo = bootlogo, post.bootstrap {
+                    var buf = [CChar](repeating: 0, count: 1024)
+                    let n = gtr_apply_bootlogo(logo, &buf, 1024)
+                    lines.append("bootlogo: \(n) file(s) replaced")
+                    GTRLogger.shared.log("bootlogo: \(n) replaced")
+                }
             } else {
                 lines.append("")
-                lines.append("Not root: post-exploitation stages were not run.")
+                lines.append("Not root: post-exploitation stages were skipped.")
             }
 
-            let jailbroken = result.uid == 0 && post.remount && post.bootstrap && post.packages
-            DispatchQueue.main.async { completion(jailbroken, lines.joined(separator: "\n")) }
+            let done = result.uid == 0 && post.remount && post.bootstrap
+            if done { gtr_state_write(self.statePath, true) }
+
+            GTRLogger.shared.log(done ? "state: jailbroken" : "state: incomplete")
+            DispatchQueue.main.async { completion(done, lines.joined(separator: "\n")) }
+        }
+    }
+
+    // MARK: - restore
+
+    func restoreRootfs(completion: @escaping (Bool, String) -> Void) {
+        GTRLogger.shared.log("restore requested")
+        let statePath = self.statePath
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var buf = [CChar](repeating: 0, count: 2048)
+            let ok = gtr_restore_rootfs(&buf, 2048)
+            let detail = String(cString: buf)
+
+            if ok { gtr_state_write(statePath, false) }
+            GTRLogger.shared.log("restore: \(ok ? "complete" : "incomplete")")
+            DispatchQueue.main.async { completion(ok, detail) }
         }
     }
 }

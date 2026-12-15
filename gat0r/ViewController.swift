@@ -1,399 +1,306 @@
-
 import UIKit
 
-final class ViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+/// Swamp background: deep water gradient with a scale pattern, drawn once and
+/// cached by UIKit. No images, no assets, nothing to ship wrong.
+final class SwampBackground: UIView {
 
-    private let tableView = UITableView(frame: .zero, style: .grouped)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = true
+        backgroundColor = Palette.deep
+    }
 
-    private let iosBackground = UIColor(
-        red: 0.94, green: 0.94, blue: 0.96, alpha: 1.0
-    )
-    private let iosBlue = UIColor(
-        red: 0.00, green: 0.48, blue: 1.00, alpha: 1.0
-    )
-    private let primaryText = UIColor(
-        red: 0.12, green: 0.12, blue: 0.13, alpha: 1.0
-    )
-    private let secondaryText = UIColor(
-        red: 0.48, green: 0.48, blue: 0.50, alpha: 1.0
-    )
+    required init?(coder: NSCoder) { fatalError("unused") }
 
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+
+        let colors = [Palette.deep.cgColor, Palette.swamp.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: colors, locations: [0, 1]) {
+            ctx.drawLinearGradient(gradient,
+                                   start: CGPoint(x: 0, y: 0),
+                                   end: CGPoint(x: 0, y: bounds.height),
+                                   options: [])
+        }
+
+        // scales: overlapping arcs, 28pt pitch
+        ctx.setStrokeColor(Palette.scale.cgColor)
+        ctx.setLineWidth(1)
+        let pitch: CGFloat = 28
+        var row = 0
+        var y: CGFloat = -pitch
+        while y < bounds.height + pitch {
+            var x: CGFloat = (row % 2 == 0) ? -pitch : -pitch / 2
+            while x < bounds.width + pitch {
+                let arc = UIBezierPath(arcCenter: CGPoint(x: x, y: y),
+                                       radius: pitch * 0.62,
+                                       startAngle: .pi * 0.15,
+                                       endAngle: .pi * 0.85,
+                                       clockwise: true)
+                ctx.addPath(arc.cgPath)
+                x += pitch
+            }
+            row += 1
+            y += pitch * 0.62
+        }
+        ctx.strokePath()
+    }
+}
+
+enum Palette {
+    static let deep = UIColor(red: 0.03, green: 0.07, blue: 0.05, alpha: 1)
+    static let swamp = UIColor(red: 0.07, green: 0.16, blue: 0.11, alpha: 1)
+    static let scale = UIColor(red: 0.13, green: 0.35, blue: 0.22, alpha: 0.35)
+    static let moss = UIColor(red: 0.31, green: 0.75, blue: 0.48, alpha: 1)
+    static let tooth = UIColor(red: 0.91, green: 0.95, blue: 0.87, alpha: 1)
+    static let mud = UIColor(red: 0.55, green: 0.62, blue: 0.55, alpha: 1)
+    static let jaw = UIColor(red: 0.85, green: 0.35, blue: 0.25, alpha: 1)
+}
+
+final class ViewController: UIViewController {
+
+    private let statusLabel = UILabel()
+    private let statusDetail = UILabel()
+    private let logView = UITextView()
+    private let jawButton = UIButton(type: .system)
+    private let restoreButton = UIButton(type: .system)
+
+    private let monitor = UILabel()
     private var device = DeviceInfo.current
-    private var isStartingJailbreak = false
-
-    private func helvetica(_ size: CGFloat) -> UIFont {
-        return UIFont(name: "HelveticaNeue", size: size)
-            ?? UIFont.systemFont(ofSize: size)
-    }
-
-    private func light(_ size: CGFloat) -> UIFont {
-        return UIFont(name: "HelveticaNeue-Light", size: size)
-            ?? helvetica(size)
-    }
-
-    private func ultraLight(_ size: CGFloat) -> UIFont {
-        return UIFont(name: "HelveticaNeue-UltraLight", size: size)
-            ?? light(size)
-    }
+    private var busy = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = iosBackground
-        configureNavigationBar()
-        configureTableView()
+        view.addSubview(SwampBackground(frame: view.bounds))
+        view.subviews.first?.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
-        GTRLogger.shared.log("gat0r / session opened")
+        buildHeader()
+        buildStatus()
+        buildButtons()
+        buildLog()
+
+        GTRLogger.shared.log("gat0r / swamp opened")
+        refresh()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         device = DeviceInfo.current
-        tableView.reloadData()
+        refresh()
     }
 
-    private func configureNavigationBar() {
-        title = "gat0r"
+    // MARK: - construction
 
-        let bar = navigationController?.navigationBar
-        bar?.isHidden = false
-        bar?.barStyle = .default
-        bar?.isTranslucent = true
-        bar?.barTintColor = UIColor.white
-        bar?.tintColor = iosBlue
-        bar?.titleTextAttributes = [
-            NSAttributedString.Key.foregroundColor: primaryText,
-            NSAttributedString.Key.font: light(17)
-        ]
-        bar?.shadowImage = UIImage()
-        bar?.setBackgroundImage(UIImage(), for: .default)
-    }
+    private func buildHeader() {
+        let gator = UILabel()
+        gator.text = "🐊"
+        gator.font = .systemFont(ofSize: 44)
+        gator.translatesAutoresizingMaskIntoConstraints = false
 
-    private func configureTableView() {
-        tableView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.backgroundColor = iosBackground
-        tableView.dataSource = self
-        tableView.delegate = self
-        tableView.separatorColor = UIColor(
-            red: 0.82, green: 0.82, blue: 0.84, alpha: 1
-        )
-        tableView.separatorInset = UIEdgeInsets(
-            top: 0, left: 15, bottom: 0, right: 0
-        )
-        tableView.rowHeight = 56
-        tableView.estimatedRowHeight = 56
-        tableView.tableFooterView = makeFooter()
+        let wordmark = UILabel()
+        wordmark.text = "GAT0R"
+        wordmark.font = UIFont(name: "HelveticaNeue-Thin", size: 46)
+            ?? .systemFont(ofSize: 46, weight: .thin)
+        wordmark.textColor = Palette.tooth
+        wordmark.translatesAutoresizingMaskIntoConstraints = false
 
-        view.addSubview(tableView)
+        let tag = UILabel()
+        tag.text = "swamp-grade iOS 11 jailbreak  ·  11.0 – 11.4.1"
+        tag.font = .systemFont(ofSize: 12, weight: .medium)
+        tag.textColor = Palette.mud
+        tag.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(gator)
+        view.addSubview(wordmark)
+        view.addSubview(tag)
 
         NSLayoutConstraint.activate([
-            tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            gator.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+            gator.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            wordmark.leadingAnchor.constraint(equalTo: gator.trailingAnchor, constant: 10),
+            wordmark.centerYAnchor.constraint(equalTo: gator.centerYAnchor),
+            tag.leadingAnchor.constraint(equalTo: gator.leadingAnchor),
+            tag.topAnchor.constraint(equalTo: gator.bottomAnchor, constant: 2)
         ])
-
-        tableView.tableHeaderView = makeHeader()
     }
 
-    private func makeHeader() -> UIView {
-        let header = UIView(
-            frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 174)
-        )
-        header.backgroundColor = iosBackground
+    private func buildStatus() {
+        let card = UIView()
+        card.backgroundColor = Palette.swamp
+        card.layer.cornerRadius = 18
+        card.layer.borderWidth = 1
+        card.layer.borderColor = Palette.scale.cgColor
+        card.translatesAutoresizingMaskIntoConstraints = false
 
-        let titleLabel = UILabel()
-        titleLabel.text = "gat0r"
-        titleLabel.font = ultraLight(48)
-        titleLabel.textColor = primaryText
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.font = UIFont(name: "HelveticaNeue-Bold", size: 22)
+            ?? .systemFont(ofSize: 22, weight: .bold)
+        statusLabel.textColor = Palette.tooth
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let subtitle = UILabel()
-        subtitle.text = "A jailbreak for the rest of us."
-        subtitle.font = light(17)
-        subtitle.textColor = secondaryText
-        subtitle.translatesAutoresizingMaskIntoConstraints = false
+        statusDetail.font = .systemFont(ofSize: 12)
+        statusDetail.textColor = Palette.mud
+        statusDetail.numberOfLines = 0
+        statusDetail.translatesAutoresizingMaskIntoConstraints = false
 
-        let version = UILabel()
-        version.text = "iOS 11  ·  EXPERIMENTAL"
-        version.font = helvetica(10)
-        version.textColor = iosBlue
-        version.translatesAutoresizingMaskIntoConstraints = false
-
-        header.addSubview(titleLabel)
-        header.addSubview(subtitle)
-        header.addSubview(version)
+        card.addSubview(statusLabel)
+        card.addSubview(statusDetail)
+        view.addSubview(card)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 20),
-            titleLabel.bottomAnchor.constraint(equalTo: subtitle.topAnchor, constant: -1),
+            card.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 92),
+            card.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            card.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
 
-            subtitle.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subtitle.bottomAnchor.constraint(equalTo: version.topAnchor, constant: -13),
+            statusLabel.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            statusLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
 
-            version.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            version.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -22)
+            statusDetail.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 6),
+            statusDetail.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            statusDetail.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            statusDetail.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16)
         ])
-
-        return header
     }
 
-    private func makeFooter() -> UIView {
-        let footer = UIView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 54))
+    private func style(_ b: UIButton, fill: UIColor, text: UIColor, border: UIColor) {
+        b.backgroundColor = fill
+        b.setTitleColor(text, for: .normal)
+        b.titleLabel?.font = UIFont(name: "HelveticaNeue-Bold", size: 16)
+            ?? .systemFont(ofSize: 16, weight: .bold)
+        b.layer.cornerRadius = 14
+        b.layer.borderWidth = 1
+        b.layer.borderColor = border.cgColor
+        b.translatesAutoresizingMaskIntoConstraints = false
+    }
 
-        let label = UILabel()
-        label.text = "gat0r  •  Made for iOS 11"
-        label.font = light(12)
-        label.textColor = secondaryText
-        label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
+    private func buildButtons() {
+        style(jawButton, fill: Palette.moss, text: Palette.deep, border: Palette.moss)
+        jawButton.setTitle("INITIATE JAWBITE", for: .normal)
+        jawButton.addTarget(self, action: #selector(bite), for: .touchUpInside)
 
-        footer.addSubview(label)
+        style(restoreButton, fill: .clear, text: Palette.jaw, border: Palette.jaw)
+        restoreButton.setTitle("RESTORE ROOTFS", for: .normal)
+        restoreButton.addTarget(self, action: #selector(restore), for: .touchUpInside)
+
+        let diag = UIButton(type: .system)
+        style(diag, fill: .clear, text: Palette.mud, border: Palette.scale)
+        diag.setTitle("DIAGNOSTICS", for: .normal)
+        diag.addTarget(self, action: #selector(openDiagnostics), for: .touchUpInside)
+
+        let row = UIStackView(arrangedSubviews: [jawButton, restoreButton])
+        row.axis = .horizontal
+        row.spacing = 10
+        row.distribution = .fillEqually
+
+        let stack = UIStackView(arrangedSubviews: [row, diag])
+        stack.axis = .vertical
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: footer.centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: statusDetail.superview!.bottomAnchor, constant: 14),
+            jawButton.heightAnchor.constraint(equalToConstant: 52),
+            diag.heightAnchor.constraint(equalToConstant: 40)
         ])
-
-        return footer
     }
 
-    func numberOfSections(in tableView: UITableView) -> Int {
-        return 4
+    private func buildLog() {
+        logView.backgroundColor = UIColor(red: 0.02, green: 0.05, blue: 0.03, alpha: 0.9)
+        logView.textColor = Palette.moss
+        logView.font = UIFont(name: "Menlo-Regular", size: 11) ?? .systemFont(ofSize: 11)
+        logView.layer.cornerRadius = 14
+        logView.layer.borderWidth = 1
+        logView.layer.borderColor = Palette.scale.cgColor
+        logView.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        logView.isEditable = false
+        logView.translatesAutoresizingMaskIntoConstraints = false
+        logView.text = GTRLogger.shared.contents()
+        view.addSubview(logView)
+
+        NSLayoutConstraint.activate([
+            logView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            logView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            logView.topAnchor.constraint(equalTo: restoreButton.superview!.superview!.bottomAnchor, constant: 14),
+            logView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
+        ])
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch section {
-        case 0: return 1
-        case 1: return 3
-        case 2: return 3
-        case 3: return 1
-        default: return 0
+    // MARK: - state
+
+    private func refresh() {
+        let jailed = JailbreakCoordinator.shared.isJailbroken
+
+        if jailed {
+            statusLabel.text = "JAILBROKEN"
+            statusLabel.textColor = Palette.moss
+            statusDetail.text = "The swamp is open. \(device.model) on iOS \(device.version). Restore returns the rootfs to stock."
+            jawButton.isEnabled = false
+            jawButton.alpha = 0.4
+            jawButton.setTitle("JAWBITE COMPLETE", for: .normal)
+            restoreButton.isEnabled = true
+        } else {
+            statusLabel.text = "NOT JAILBROKEN"
+            statusLabel.textColor = Palette.jaw
+            statusDetail.text = "\(device.model) · iOS \(device.version) · \(device.architecture). Bootstrap files go in Documents/bootstrap."
+            jawButton.isEnabled = !busy
+            jawButton.alpha = busy ? 0.5 : 1
+            jawButton.setTitle(busy ? "BITING…" : "INITIATE JAWBITE", for: .normal)
+            restoreButton.isEnabled = false
+        }
+        logView.text = GTRLogger.shared.contents()
+        let tail = logView.text as NSString
+        if tail.length > 0 {
+            logView.scrollRangeToVisible(NSRange(location: tail.length - 1, length: 1))
         }
     }
 
-    func tableView(
-        _ tableView: UITableView,
-        titleForHeaderInSection section: Int
-    ) -> String? {
-        switch section {
-        case 0: return "JAILBREAK"
-        case 1: return "DEVICE"
-        case 2: return "TOOLS"
-        case 3: return "RECENT ACTIVITY"
-        default: return nil
-        }
-    }
-
-    func tableView(
-        _ tableView: UITableView,
-        cellForRowAt indexPath: IndexPath
-    ) -> UITableViewCell {
-        let identifier = "gat0r.cell"
-        let cell = tableView.dequeueReusableCell(withIdentifier: identifier)
-            ?? UITableViewCell(style: .subtitle, reuseIdentifier: identifier)
-
-        cell.backgroundColor = .white
-        cell.selectionStyle = .default
-        cell.accessoryType = .none
-        cell.accessoryView = nil
-        cell.textLabel?.font = light(16)
-        cell.textLabel?.textColor = primaryText
-        cell.detailTextLabel?.font = light(12)
-        cell.detailTextLabel?.textColor = secondaryText
-        cell.detailTextLabel?.numberOfLines = 0
-        cell.imageView?.image = nil
-
-        switch indexPath.section {
-        case 0:
-            cell.textLabel?.text = isStartingJailbreak
-                ? "Starting…"
-                : "Not Jailbroken"
-            cell.detailTextLabel?.text = isStartingJailbreak
-                ? "Checking exploit backend"
-                : "Exploit backend is not connected"
-            cell.imageView?.image = statusImage()
-            cell.selectionStyle = .none
-
-        case 1:
-            cell.accessoryType = .none
-            switch indexPath.row {
-            case 0:
-                cell.textLabel?.text = "iOS Version"
-                cell.detailTextLabel?.text = "iOS " + device.version
-            case 1:
-                cell.textLabel?.text = "Device"
-                cell.detailTextLabel?.text = device.model
-            default:
-                cell.textLabel?.text = "Architecture"
-                cell.detailTextLabel?.text = device.architecture
-            }
-            cell.selectionStyle = .none
-
-        case 2:
-            cell.accessoryType = .disclosureIndicator
-            cell.detailTextLabel?.text = nil
-            switch indexPath.row {
-            case 0:
-                cell.textLabel?.text = "Jailbreak"
-                cell.textLabel?.textColor = iosBlue
-                cell.imageView?.image = symbolImage("bolt.fill", fallback: "↯")
-            case 1:
-                cell.textLabel?.text = "Inspect Bootstrap"
-                cell.imageView?.image = symbolImage("shippingbox", fallback: "▣")
-            default:
-                cell.textLabel?.text = "System Diagnostics"
-                cell.imageView?.image = symbolImage("info.circle", fallback: "ⓘ")
-            }
-
-        case 3:
-            cell.textLabel?.text = nil
-            cell.detailTextLabel?.text = recentActivity()
-            cell.detailTextLabel?.font = UIFont(name: "Menlo", size: 10)
-                ?? light(11)
-            cell.detailTextLabel?.textColor = secondaryText
-            cell.detailTextLabel?.numberOfLines = 6
-            cell.selectionStyle = .none
-
-        default:
-            break
-        }
-
-        return cell
-    }
-
-    func tableView(
-        _ tableView: UITableView,
-        heightForRowAt indexPath: IndexPath
-    ) -> CGFloat {
-        if indexPath.section == 3 {
-            return UITableView.automaticDimension
-        }
-        if indexPath.section == 0 {
-            return 66
-        }
-        return 54
-    }
-
-    func tableView(
-        _ tableView: UITableView,
-        estimatedHeightForRowAt indexPath: IndexPath
-    ) -> CGFloat {
-        return indexPath.section == 3 ? 110 : 56
-    }
-
-    func tableView(
-        _ tableView: UITableView,
-        didSelectRowAt indexPath: IndexPath
-    ) {
-        tableView.deselectRow(at: indexPath, animated: true)
-
-        guard indexPath.section == 2 else { return }
-
-        switch indexPath.row {
-        case 0:
-            startJailbreak()
-        case 1:
-            checkBootstrap()
-        default:
-            openDiagnostics()
-        }
-    }
-
-    private func statusImage() -> UIImage? {
-        if #available(iOS 13.0, *) {
-            return UIImage(systemName: "circle.fill")?
-                .withTintColor(UIColor(
-                    red: 0.95, green: 0.62, blue: 0.20, alpha: 1
-                ), renderingMode: .alwaysOriginal)
-        }
-        return symbolImage(nil, fallback: "●")
-    }
-
-    private func symbolImage(_ name: String?, fallback: String) -> UIImage? {
-        if #available(iOS 13.0, *), let name = name,
-           let image = UIImage(systemName: name) {
-            return image.withTintColor(iosBlue, renderingMode: .alwaysOriginal)
-        }
-
-        let label = UILabel()
-        label.text = fallback
-        label.font = light(19)
-        label.textColor = iosBlue
-        label.sizeToFit()
-
-        UIGraphicsBeginImageContextWithOptions(
-            CGSize(width: 28, height: 28), false, 0
-        )
-        defer { UIGraphicsEndImageContext() }
-
-        label.drawText(in: CGRect(x: 0, y: 0, width: 28, height: 28))
-        return UIGraphicsGetImageFromCurrentImageContext()
-    }
-
-    private func recentActivity() -> String {
-        let entries = GTRLogger.shared.entries()
-        if entries.isEmpty {
-            return "No activity recorded."
-        }
-        return entries.suffix(6).joined(separator: "\n")
-    }
-
-    private func refreshScreen() {
-        device = DeviceInfo.current
-        tableView.reloadData()
-    }
-
-    private func startJailbreak() {
-        guard !isStartingJailbreak else { return }
-
-        isStartingJailbreak = true
-        tableView.reloadSections(IndexSet(integer: 0), with: .fade)
-        tableView.reloadRows(
-            at: [IndexPath(row: 0, section: 2)],
-            with: .none
-        )
-
-        JailbreakCoordinator.shared.start { [weak self] (success: Bool, message: String) in
+    @objc private func bite() {
+        guard !busy else { return }
+        busy = true
+        refresh()
+        JailbreakCoordinator.shared.start { [weak self] ok, message in
             guard let self = self else { return }
-
-            self.isStartingJailbreak = false
-            GTRLogger.shared.log(success
-                ? "Jailbreak operation completed."
-                : "Jailbreak backend unavailable.")
-            self.refreshScreen()
-
-            let alert = UIAlertController(
-                title: "gat0r",
-                message: message,
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
-            self.present(alert, animated: true)
+            self.busy = false
+            GTRLogger.shared.log(ok ? "jawbite complete" : "jawbite incomplete")
+            GTRLogger.shared.log(message)
+            self.refresh()
+            if !ok { self.alert("Jawbite incomplete", message) }
         }
     }
 
-    private func checkBootstrap() {
-        GTRLogger.shared.log(
-            "Bootstrap inspection requested; installer unavailable."
-        )
-        refreshScreen()
-
-        let alert = UIAlertController(
-            title: "Bootstrap",
-            message: "No verified bootstrap installer is connected to this build.",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, animated: true)
+    @objc private func restore() {
+        guard !busy else { return }
+        let sheet = UIAlertController(
+            title: "Restore rootfs?",
+            message: "Deletes exactly the files the bootstrap manifest lists and puts the original boot logo back. This cannot be undone.",
+            preferredStyle: .alert)
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: "Restore", style: .destructive) { [weak self] _ in
+            guard let self = self else { return }
+            self.busy = true
+            self.refresh()
+            JailbreakCoordinator.shared.restoreRootfs { ok, detail in
+                self.busy = false
+                GTRLogger.shared.log(detail)
+                self.refresh()
+                if !ok { self.alert("Restore incomplete", detail) }
+            }
+        })
+        present(sheet, animated: true)
     }
 
-    private func openDiagnostics() {
-        GTRLogger.shared.log("System diagnostics opened.")
-        refreshScreen()
+    @objc private func openDiagnostics() {
+        navigationController?.pushViewController(DiagnosticsViewController(), animated: true)
+    }
 
-        let diagnostics = DiagnosticsViewController()
-        let navigation = UINavigationController(rootViewController: diagnostics)
-        navigation.modalPresentationStyle = .fullScreen
-        present(navigation, animated: true)
+    private func alert(_ title: String, _ body: String) {
+        let a = UIAlertController(title: title, message: body,
+                                  preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        present(a, animated: true)
     }
 }

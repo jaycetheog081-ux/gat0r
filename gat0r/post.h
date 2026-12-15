@@ -31,4 +31,16 @@ bool gtr_remount_rootfs(void);
 bool gtr_extract_tar(const char *tarpath, const char *dest);
 int  gtr_install_package(const char *debpath);
 
+/* Boot logo: replaces whatever apple-logo files exist, backing up originals
+ * under /var/lib/gat0r so restore can revert them. Returns files replaced. */
+int  gtr_apply_bootlogo(const char *png, char *msg, size_t cap);
+
+/* Deletes exactly what the bootstrap manifest lists and restores the original
+ * boot logos. Nothing outside the manifest is touched. */
+bool gtr_restore_rootfs(char *msg, size_t cap);
+
+/* Jailbroken marker: one small file, present == jailbroken. */
+bool gtr_state_read(const char *path);
+void gtr_state_write(const char *path, bool jailed);
+
 #endif

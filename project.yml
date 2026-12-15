@@ -94,6 +94,8 @@ targets:
     sources:
       - path: gat0r
       - path: engine
+      - path: bootlogo
+        buildPhase: resources
         includes:
           - "**/*.swift"
           - "**/*.h"
