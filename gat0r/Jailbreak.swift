@@ -64,7 +64,7 @@ struct JailbreakCoordinator {
                 lines.append("Not root: post-exploitation stages were not run.")
             }
 
-            let jailbroken = result.uid == 0 && post.remount && post.bootstrap && post.package
+            let jailbroken = result.uid == 0 && post.remount && post.bootstrap && post.packages
             DispatchQueue.main.async { completion(jailbroken, lines.joined(separator: "\n")) }
         }
     }

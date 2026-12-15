@@ -127,8 +127,12 @@ The post-exploitation stages expect two files in the app's Documents:
 
 ```text
 Documents/bootstrap/bootstrap.tar     rootful bootstrap, ustar, uncompressed
-Documents/bootstrap/sileo.deb         package manager package
+Documents/bootstrap/packages.txt      package manifest (see bootstrap/)
+Documents/bootstrap/*.deb             optional offline debs, installed in order
 ```
+
+`bootstrap/README.md` covers which tarball to use (CoolStar's for iOS 11) and
+the manifest that goes with it.
 
 `gtr_post_stage()` then runs, in order: remount `/` read-write, extract the
 tarball over `/`, `dpkg -i sileo.deb`. Each stage prints its own result; a

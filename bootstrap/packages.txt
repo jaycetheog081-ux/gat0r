@@ -1,0 +1,26 @@
+# bootstrap manifest — one package per line, installed in this order
+
+# The tarball provides dpkg/apt/core utilities. These are what it does not.
+# Drop bootstrap.tar and the debs/ directory into Documents/bootstrap/.
+
+# --- package manager ---
+sileo
+
+# --- tweak runtime (pick ONE, comment the others) ---
+mobilesubstrate
+# substitute
+# libhooker
+
+# --- required by most tweaks ---
+preferenceloader
+applist
+rocketbootstrap
+uikittools
+
+# --- shell and tools ---
+bash
+coreutils
+curl
+rsync
+unzip
+zip
