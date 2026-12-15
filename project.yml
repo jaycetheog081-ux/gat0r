@@ -94,8 +94,6 @@ targets:
     sources:
       - path: gat0r
       - path: engine
-      - path: bootlogo
-        buildPhase: resources
         includes:
           - "**/*.swift"
           - "**/*.h"
@@ -104,6 +102,10 @@ targets:
         excludes:
           - "Info.plist"
           - "*.entitlements"
+      - path: bootlogo
+        buildPhase: resources
+        includes:
+          - "*.png"
 
     preBuildScripts:
       - name: "Verify architecture"
