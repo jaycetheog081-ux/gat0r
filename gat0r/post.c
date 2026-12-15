@@ -170,10 +170,10 @@ bool gtr_extract_tar(const char *tarpath, const char *dest) {
         for (int i = 0; i < 512; i++) if (hdr[i]) { zero = false; break; }
         if (zero) break;
 
-        char name[256] = { 0 }, prefix[156] = { 0 }, link[101] = { 0 };
+        char name[256] = { 0 }, prefix[156] = { 0 }, linkname[101] = { 0 };
         memcpy(name, hdr, 100);
         memcpy(prefix, hdr + 345, 155);
-        memcpy(link, hdr + 157, 100);
+        memcpy(linkname, hdr + 157, 100);
         unsigned long long size = octal((char *)hdr + 124, 12);
         char type = (char)hdr[156];
         mode_t mode = (mode_t)octal((char *)hdr + 100, 8) & 07777;
@@ -201,10 +201,10 @@ bool gtr_extract_tar(const char *tarpath, const char *dest) {
                 (mkdir(full, mode ? mode : 0755) != 0 && errno != EEXIST)) ok = false;
         } else if (type == '2') {
             unlink(full);
-            if (symlink(link, full) != 0) ok = false;
+            if (symlink(linkname, full) != 0) ok = false;
         } else if (type == '1') {
             char target[1024];
-            snprintf(target, sizeof target, "%s/%s", dest, link);
+            snprintf(target, sizeof target, "%s/%s", dest, linkname);
             unlink(full);
             if (link(target, full) != 0) { ok = false; }
         } else if (type == '0' || type == '\0') {
