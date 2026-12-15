@@ -22,6 +22,9 @@ typedef struct {
 
 GTRPostResult gtr_post_stage(const char *dir);
 
+/* Swift cannot take a pointer to a fixed C array; this hands out the buffer. */
+const char *gtr_post_text(const GTRPostResult *r);
+
 /* Individual stages, exposed for the UI and for testing. */
 bool gtr_remount_rootfs(void);
 bool gtr_extract_tar(const char *tarpath, const char *dest);

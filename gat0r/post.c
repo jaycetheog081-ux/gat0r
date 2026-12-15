@@ -194,6 +194,10 @@ static const char *find_file(const char *dir, const char *want) {
     return NULL;
 }
 
+const char *gtr_post_text(const GTRPostResult *r) {
+    return r ? r->message : "";
+}
+
 GTRPostResult gtr_post_stage(const char *dir) {
     GTRPostResult r;
     memset(&r, 0, sizeof r);

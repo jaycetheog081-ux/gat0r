@@ -55,7 +55,7 @@ struct JailbreakCoordinator {
             var post = GTRPostResult()
             if result.uid == 0 {
                 post = gtr_post_stage(bootstrapDir)
-                let detail = String(cString: post.message)
+                let detail = String(cString: gtr_post_text(&post))
                 GTRLogger.shared.log(detail)
                 lines.append("")
                 lines.append(detail)
