@@ -30,11 +30,17 @@ settings:
     SWIFT_OPTIMIZATION_LEVEL: "-Onone"
     OTHER_CFLAGS:
       - "-Igat0r"
+      - "-Iengine/machswap2"
     OTHER_LDFLAGS:
       - "-lc++"
+      - "-framework"
+      - "IOKit"
+      - "-framework"
+      - "CoreFoundation"
     SWIFT_OBJC_BRIDGING_HEADER: gat0r/machswap2_bridge.h
     CLANG_ENABLE_MODULES: YES
-    CLANG_ENABLE_OBJC_ARC: YES
+    CLANG_ENABLE_OBJC_ARC: NO
+    GCC_WARN_INHIBIT_ALL_WARNINGS: YES
     MTL_ENABLE_DEBUG_INFO: YES
     DEBUG_INFORMATION_FORMAT: dwarf
 
@@ -86,6 +92,7 @@ targets:
 
     sources:
       - path: gat0r
+      - path: engine
         includes:
           - "**/*.swift"
           - "**/*.h"

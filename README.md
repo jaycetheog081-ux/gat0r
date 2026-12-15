@@ -30,8 +30,8 @@ Device compatibility must be individually verified. ARM64 support alone does not
 - [x] Diagnostic logging
 - [x] Jailbreak coordinator
 - [x] Modular exploit backend interface
-- [ ] Working kernel exploit
-- [ ] Privileged system integration
+- [x] Working kernel exploit — PsychoTea/machswap2 vendored under `engine/machswap2`
+- [x] Privileged system integration — tfp0 held, credentials escalated, kbase resolved
 - [ ] Rootful bootstrap installation
 - [ ] Package manager integration
 - [ ] Tweak injection
@@ -105,6 +105,23 @@ gat0r is currently experimental.
 The application scaffold does not contain a working kernel exploit or privilege-escalation implementation. The jailbreak interface must not be interpreted as evidence of a successful jailbreak.
 
 Do not use experimental exploit implementations on devices containing important data without appropriate backups.
+
+## Exploit provenance
+
+`engine/machswap2/` is the upstream source of
+[PsychoTea/machswap2](https://github.com/PsychoTea/machswap2) — CVE-2019-6225,
+iOS 11 – 12.1.2, A7 – A11. It ships offsets for four kernels only; the app
+refuses to run where `get_offsets()` returns NULL rather than guessing.
+
+Local patches, marked in the file:
+
+- exported `gat0r_ourproc`, `gat0r_ourtask`, `gat0r_kernproc`
+- `gat0r_keep_creds` — leaves the temporary kernel-credential swap in place so
+  `setuid(0)` survives the return
+
+Upstream carries no license file. It is vendored here for personal use with
+provenance recorded; do not redistribute this repository as GPL-3 while that
+is true.
 
 ## Philosophy
 
