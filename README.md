@@ -32,8 +32,9 @@ Device compatibility must be individually verified. ARM64 support alone does not
 - [x] Modular exploit backend interface
 - [x] Working kernel exploit — PsychoTea/machswap2 vendored under `engine/machswap2`
 - [x] Privileged system integration — tfp0 held, credentials escalated, kbase resolved
-- [ ] Rootful bootstrap installation
-- [ ] Package manager integration
+- [x] Rootful bootstrap installation — `post.c` extracts `bootstrap.tar` over `/`
+- [x] Package manager integration — installs the first `.deb` found (Sileo)
+- [ ] Remount on every build — needs the per-build kernel patches
 - [ ] Tweak injection
 - [ ] Respring functionality
 - [ ] Jailbreak removal
@@ -105,6 +106,37 @@ gat0r is currently experimental.
 The application scaffold does not contain a working kernel exploit or privilege-escalation implementation. The jailbreak interface must not be interpreted as evidence of a successful jailbreak.
 
 Do not use experimental exploit implementations on devices containing important data without appropriate backups.
+
+## Supported devices and builds
+
+| SoC | iOS 11.0 – 11.3.x | iOS 11.4.x |
+|---|---|---|
+| A7 (5s) | offsets needed | **works** (upstream entry) |
+| A8 – A11 | offsets needed | **works** (prefix match on `xnu-4570.70.24`) |
+
+The exploit itself (CVE-2019-6225) is not SoC-specific; the *offsets* are
+per-kernel-build. A build without an offsets entry is refused, not guessed.
+Deriving one means reading ten values out of that build's kernelcache — the
+comments in `engine/machswap2/offsets.h` name each one.
+
+iOS 12.1.x entries exist upstream and are marked unsupported: outside range.
+
+## Bootstrap and package manager
+
+The post-exploitation stages expect two files in the app's Documents:
+
+```text
+Documents/bootstrap/bootstrap.tar     rootful bootstrap, ustar, uncompressed
+Documents/bootstrap/sileo.deb         package manager package
+```
+
+`gtr_post_stage()` then runs, in order: remount `/` read-write, extract the
+tarball over `/`, `dpkg -i sileo.deb`. Each stage prints its own result; a
+failure stops the chain and says why (usually `EROFS` on a build that needs
+kernel patches before the remount can succeed).
+
+Package manager: **Sileo**. Zebra, Cydia and Melder all install from a .deb
+the same way; only the filename changes.
 
 ## Exploit provenance
 

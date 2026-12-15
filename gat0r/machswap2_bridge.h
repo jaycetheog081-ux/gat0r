@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "post.h"
+
 /* Result handed back to Swift. All fields are meaningful only when success. */
 typedef struct {
     mach_port_t tfp0;       /* kernel task port (hsp4) */

@@ -127,6 +127,22 @@ offsets_t *get_offsets(void)
         }
     }
 
+    /* gat0r: the same kernel build ships on several SoCs; only the
+       RELEASE_ARM64_* suffix differs. Offsets are per-build, not per-SoC, so
+       match on everything before that suffix. */
+    for (size_t i = 0; offsets[i] != 0; ++i)
+    {
+        const char *sep = strstr(offsets[i]->constant.version, "; root:xnu-");
+        if (!sep) continue;
+        size_t head = (size_t)(sep - offsets[i]->constant.version);
+        if (strncmp(u.version, offsets[i]->constant.version, head) == 0)
+        {
+            LOG("gat0r: prefix match on %.*s", (int)head,
+                offsets[i]->constant.version);
+            return offsets[i];
+        }
+    }
+
     LOG("Failed to get offsets for kernel version: %s", u.version);
     return NULL;
 }
