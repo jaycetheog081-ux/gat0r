@@ -139,8 +139,13 @@ tarball over `/`, `dpkg -i sileo.deb`. Each stage prints its own result; a
 failure stops the chain and says why (usually `EROFS` on a build that needs
 kernel patches before the remount can succeed).
 
-Package manager: **Sileo**. Zebra, Cydia and Melder all install from a .deb
-the same way; only the filename changes.
+Package manager: **chosen in the app** — Cydia, Sileo, Zebra, Melder, any
+combination. Each ticked one is installed by name through APT after the
+bootstrap; the selection is stored in UserDefaults.
+
+Root password: the field under the chips is the `su` password (default
+`alpine`). It rewrites the hash in `/etc/master.passwd`, keeping the original
+at `/var/lib/gat0r/passwd.bak`.
 
 ## Exploit provenance
 

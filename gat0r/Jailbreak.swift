@@ -25,6 +25,20 @@ final class JailbreakCoordinator {
 
     var isJailbroken: Bool { gtr_state_read(statePath) }
 
+    // MARK: - user options
+
+    /// Package managers the user ticked (ids used by APT).
+    var selectedPackageManagers: [String] {
+        let v = UserDefaults.standard.stringArray(forKey: "gat0r.pms") ?? ["sileo"]
+        return v.filter { ["cydia", "sileo", "zebra", "melder"].contains($0) }
+    }
+
+    /// Password set for root (the `su` password). Empty disables the step.
+    var rootPassword: String {
+        let v = UserDefaults.standard.string(forKey: "gat0r.rootpw") ?? ""
+        return v.isEmpty ? "alpine" : v
+    }
+
     // MARK: - jailbreak
 
     func start(completion: @escaping (Bool, String) -> Void) {
@@ -67,6 +81,21 @@ final class JailbreakCoordinator {
                 post = gtr_post_stage(bootstrapDir)
                 lines.append("")
                 lines.append(String(cString: gtr_post_text(&post)))
+
+                if post.bootstrap {
+                    var msg = [CChar](repeating: 0, count: 2048)
+
+                    let pms = self.selectedPackageManagers.joined(separator: ",")
+                    let pmCount = gtr_install_pms(pms, &msg, 2048)
+                    lines.append("package managers: \(pmCount) installed (\(pms))")
+                    lines.append(String(cString: msg))
+
+                    let pw = self.rootPassword
+                    var pmsg = [CChar](repeating: 0, count: 512)
+                    let pwOK = gtr_set_password("root", pw, &pmsg, 512)
+                    lines.append(String(cString: pmsg))
+                    GTRLogger.shared.log("root password: \(pwOK ? "set" : "not set")")
+                }
 
                 if let logo = bootlogo, post.bootstrap {
                     var buf = [CChar](repeating: 0, count: 1024)

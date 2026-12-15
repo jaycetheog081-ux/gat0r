@@ -65,6 +65,10 @@ final class ViewController: UIViewController {
     private let logView = UITextView()
     private let jawButton = UIButton(type: .system)
     private let restoreButton = UIButton(type: .system)
+    private let optionsCard = UIView()
+    private let pmNames = ["cydia", "sileo", "zebra", "melder"]
+    private var pmButtons: [UIButton] = []
+    private let pwField = UITextField()
 
     private let monitor = UILabel()
     private var device = DeviceInfo.current
@@ -78,6 +82,7 @@ final class ViewController: UIViewController {
 
         buildHeader()
         buildStatus()
+        buildOptions()
         buildButtons()
         buildLog()
 
@@ -202,7 +207,7 @@ final class ViewController: UIViewController {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: statusDetail.superview!.bottomAnchor, constant: 14),
+            stack.topAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: 14),
             jawButton.heightAnchor.constraint(equalToConstant: 52),
             diag.heightAnchor.constraint(equalToConstant: 40)
         ])
@@ -227,6 +232,111 @@ final class ViewController: UIViewController {
             logView.topAnchor.constraint(equalTo: restoreButton.superview!.superview!.bottomAnchor, constant: 14),
             logView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12)
         ])
+    }
+
+
+    // MARK: - options
+
+    private var selectedPMs: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "gat0r.pms") ?? ["sileo"]) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "gat0r.pms") }
+    }
+
+    private func buildOptions() {
+        optionsCard.backgroundColor = Palette.swamp
+        optionsCard.layer.cornerRadius = 18
+        optionsCard.layer.borderWidth = 1
+        optionsCard.layer.borderColor = Palette.scale.cgColor
+        optionsCard.translatesAutoresizingMaskIntoConstraints = false
+
+        let title = UILabel()
+        title.text = "PACKAGE MANAGERS"
+        title.font = UIFont(name: "HelveticaNeue-Bold", size: 11)
+            ?? .systemFont(ofSize: 11, weight: .bold)
+        title.textColor = Palette.mud
+
+        let chips = UIStackView()
+        chips.axis = .horizontal
+        chips.spacing = 6
+        chips.distribution = .fillEqually
+        chips.translatesAutoresizingMaskIntoConstraints = false
+        for name in pmNames {
+            let b = UIButton(type: .system)
+            b.setTitle(name, for: .normal)
+            b.titleLabel?.font = UIFont(name: "HelveticaNeue-Bold", size: 12)
+                ?? .systemFont(ofSize: 12, weight: .bold)
+            b.layer.cornerRadius = 10
+            b.layer.borderWidth = 1
+            b.addTarget(self, action: #selector(togglePM(_:)), for: .touchUpInside)
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            pmButtons.append(b)
+            chips.addArrangedSubview(b)
+        }
+
+        let pwTitle = UILabel()
+        pwTitle.text = "ROOT PASSWORD  (su)"
+        pwTitle.font = title.font
+        pwTitle.textColor = Palette.mud
+
+        pwField.text = UserDefaults.standard.string(forKey: "gat0r.rootpw") ?? "alpine"
+        pwField.placeholder = "alpine"
+        pwField.isSecureTextEntry = true
+        pwField.autocapitalizationType = .none
+        pwField.autocorrectionType = .no
+        pwField.textColor = Palette.tooth
+        pwField.backgroundColor = Palette.deep
+        pwField.layer.cornerRadius = 10
+        pwField.layer.borderWidth = 1
+        pwField.layer.borderColor = Palette.scale.cgColor
+        pwField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+        pwField.leftViewMode = .always
+        pwField.font = UIFont(name: "Menlo-Regular", size: 14) ?? .systemFont(ofSize: 14)
+        pwField.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        pwField.addTarget(self, action: #selector(pwChanged), for: .editingChanged)
+
+        let stack = UIStackView(arrangedSubviews: [title, chips, pwTitle, pwField])
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.setCustomSpacing(12, after: chips)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        optionsCard.addSubview(stack)
+        view.addSubview(optionsCard)
+
+        NSLayoutConstraint.activate([
+            optionsCard.topAnchor.constraint(equalTo: statusDetail.superview!.bottomAnchor, constant: 12),
+            optionsCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            optionsCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+
+            stack.topAnchor.constraint(equalTo: optionsCard.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: optionsCard.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: optionsCard.trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: -12)
+        ])
+        stylePMs()
+    }
+
+    private func stylePMs() {
+        let sel = selectedPMs
+        for b in pmButtons {
+            guard let name = b.title(for: .normal) else { continue }
+            let on = sel.contains(name)
+            b.backgroundColor = on ? Palette.moss : .clear
+            b.setTitleColor(on ? Palette.deep : Palette.mud, for: .normal)
+            b.layer.borderColor = (on ? Palette.moss : Palette.scale).cgColor
+        }
+    }
+
+    @objc private func togglePM(_ sender: UIButton) {
+        guard let name = sender.title(for: .normal) else { return }
+        var sel = selectedPMs
+        if sel.contains(name) { sel.remove(name) } else { sel.insert(name) }
+        selectedPMs = sel
+        stylePMs()
+    }
+
+    @objc private func pwChanged() {
+        UserDefaults.standard.set(pwField.text ?? "", forKey: "gat0r.rootpw")
     }
 
     // MARK: - state

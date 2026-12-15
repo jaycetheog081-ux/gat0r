@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <time.h>
 
 extern char **environ;
 
@@ -440,6 +441,98 @@ bool gtr_restore_rootfs(char *msg, size_t cap) {
 
     append(msg, cap, "restore: %d entries removed, %d skipped\n", removed, failed);
     return failed == 0;
+}
+
+
+/* ------------------------------------------------------- package managers */
+
+int gtr_install_pms(const char *csv, char *msg, size_t cap) {
+    if (!csv || !*csv) return 0;
+    const char *apt = tool("/usr/bin/apt-get", "/bin/apt-get");
+    if (!apt) {
+        append(msg, cap, "  package managers: apt-get missing (bootstrap first)\n");
+        return 0;
+    }
+    char copy[256];
+    snprintf(copy, sizeof copy, "%s", csv);
+    int ok = 0;
+    char *save = NULL;
+    for (char *name = strtok_r(copy, ",", &save); name;
+         name = strtok_r(NULL, ",", &save)) {
+        while (*name == ' ') name++;
+        char *end = name + strlen(name);
+        while (end > name && end[-1] == ' ') *--end = '\0';
+        if (!*name) continue;
+        if (package_present(name)) {
+            append(msg, cap, "  pm  %-16s present\n", name);
+            ok++;
+            continue;
+        }
+        char *argv[] = { (char *)apt, "-y", "install", name, NULL };
+        int rc = run_quiet(argv);
+        append(msg, cap, "  pm  %-16s %s\n", name, rc == 0 ? "installed" : "failed");
+        if (rc == 0) ok++;
+    }
+    return ok;
+}
+
+/* ------------------------------------------------------------- password */
+
+/* /etc/master.passwd: name:password:uid:gid:class:change:expire:gecos:home:shell */
+bool gtr_set_password(const char *user, const char *password, char *msg, size_t cap) {
+    if (!user || !*user || !password || !*password) return false;
+    const char *path = "/etc/master.passwd";
+    FILE *in = fopen(path, "r");
+    if (!in) {
+        append(msg, cap, "  password: %s unreadable (%s)\n", path, strerror(errno));
+        return false;
+    }
+    mkdir("/var/lib/gat0r", 0755);
+    if (access("/var/lib/gat0r/passwd.bak", F_OK) != 0) {
+        copy_file(path, "/var/lib/gat0r/passwd.bak");
+    }
+
+    // DES crypt (13 chars) is what the iOS 11 passwd(1) checks against.
+    static const char salt_chars[] =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./";
+    char salt[3];
+    unsigned seed = (unsigned)time(NULL) ^ (unsigned)getpid();
+    salt[0] = salt_chars[seed % 64];
+    salt[1] = salt_chars[(seed / 64) % 64];
+    salt[2] = 0;
+    char *hash = crypt(password, salt);
+    if (!hash || hash[0] == '*') {
+        fclose(in);
+        append(msg, cap, "  password: crypt failed\n");
+        return false;
+    }
+
+    char tmp[] = "/etc/master.passwd.gtr.XXXXXX";
+    int tfd = mkstemp(tmp);
+    if (tfd < 0) { fclose(in); return false; }
+    FILE *out = fdopen(tfd, "w");
+    char line[1024];
+    size_t ulen = strlen(user);
+    bool hit = false;
+    while (fgets(line, sizeof line, in)) {
+        if (!hit && strncmp(line, user, ulen) == 0 && line[ulen] == ':') {
+            char *p1 = strchr(line, ':') + 1;
+            char *p2 = strchr(p1, ':');
+            if (p2) {
+                fprintf(out, "%.*s%s%s", (int)(p1 - line), line, hash, p2);
+                hit = true;
+                continue;
+            }
+        }
+        fputs(line, out);
+    }
+    fclose(in);
+    fclose(out);
+    if (!hit) { unlink(tmp); append(msg, cap, "  password: no %s entry\n", user); return false; }
+    chmod(tmp, 0600);
+    if (rename(tmp, path) != 0) { unlink(tmp); return false; }
+    append(msg, cap, "  password: %s updated (hash %s…)\n", user, hash);
+    return true;
 }
 
 /* ------------------------------------------------------------------ state */

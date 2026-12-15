@@ -3,8 +3,8 @@
 # The tarball provides dpkg/apt/core utilities. These are what it does not.
 # Drop bootstrap.tar and the debs/ directory into Documents/bootstrap/.
 
-# --- package manager ---
-sileo
+# Package managers are chosen in the app (cydia / sileo / zebra / melder)
+# and installed separately; do not list one here.
 
 # --- tweak runtime (pick ONE, comment the others) ---
 mobilesubstrate

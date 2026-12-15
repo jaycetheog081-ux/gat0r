@@ -21,7 +21,7 @@ struct Gat0rDiagnostics {
             "Exploit backend: machswap2 (vendored, compiled)",
             "Kernel operations: available after a run",
             "Bootstrap: see the post-exploit log",
-            "Package manager: Sileo via packages.txt",
+            "Package manager: chosen in the app (cydia/sileo/zebra/melder)",
             "Tweak injection: not implemented",
             "",
             "DIAGNOSTIC COMPLETE"
