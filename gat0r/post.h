@@ -29,6 +29,9 @@ const char *gtr_post_text(const GTRPostResult *r);
 /* Individual stages. */
 bool gtr_remount_rootfs(void);
 bool gtr_extract_tar(const char *tarpath, const char *dest);
+
+/* Why the last extraction failed (e.g. xz not supported). */
+const char *gtr_tar_error(void);
 int  gtr_install_package(const char *debpath);
 
 /* Boot logo: replaces whatever apple-logo files exist, backing up originals

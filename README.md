@@ -147,6 +147,29 @@ Root password: the field under the chips is the `su` password (default
 `alpine`). It rewrites the hash in `/etc/master.passwd`, keeping the original
 at `/var/lib/gat0r/passwd.bak`.
 
+## Package names
+
+| manager | APT names tried, in order |
+|---|---|
+| Sileo | `org.coolstar.sileo` (confirmed on repo.getsileo.app), then `sileo` |
+| Zebra | `zebra`, `xyz.willy.zebra`, `org.zebra` |
+| Cydia | `cydia`, `org.saurik.cydia` |
+| Melder | `melder`, `org.melder`, `com.melder` |
+
+Only Sileo's id was confirmed from a live repo index in this environment; the
+others fall through the candidate list and log which name resolved or that
+none did. Bundle a `.deb` locally and it is used before APT is consulted.
+
+## Restore, bootstrap and password notes
+
+- bootstrap.tar may be plain ustar or gzip; xz is refused with a named error
+  instead of half-extracting. Hardlinks and prefix long names are handled.
+- Overwritten files are backed up under `/var/lib/gat0r/overwritten` and put
+  back by restore; packages installed by gat0r are purged while dpkg is still
+  present; `/etc/master.passwd` is reverted from `passwd.bak`.
+- Password hash: SHA-512 crypt when libc and the bootstrap's `passwd` binary
+  both know `$6$`, otherwise DES. The chosen scheme is printed in the log.
+
 ## Exploit provenance
 
 `engine/machswap2/` is the upstream source of

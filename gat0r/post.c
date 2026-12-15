@@ -19,6 +19,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <time.h>
+#include <zlib.h>
 
 extern char **environ;
 
@@ -26,6 +27,7 @@ extern char **environ;
 
 /* Written to as the tarball is extracted, read back by restore. */
 static char g_manifest_path[512];
+static bool copy_file(const char *from, const char *to);
 
 static void append(char *buf, size_t cap, const char *fmt, ...) {
     size_t len = strlen(buf);
@@ -72,6 +74,12 @@ static int run_quiet(char *const argv[]) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+static void record_package(const char *name) {
+    mkdir("/var/lib/gat0r", 0755);
+    FILE *f = fopen("/var/lib/gat0r/packages.installed", "a");
+    if (f) { fprintf(f, "%s\n", name); fclose(f); }
+}
+
 static const char *tool(const char *a, const char *b) {
     if (access(a, X_OK) == 0) return a;
     if (access(b, X_OK) == 0) return b;
@@ -109,9 +117,51 @@ static unsigned long long octal(const char *field, size_t n) {
     return v;
 }
 
+static char g_tar_error[160];
+const char *gtr_tar_error(void) { return g_tar_error; }
+
+/* Detects gzip/xz, decompresses gzip via zlib, refuses xz loudly. */
+static const char *prepare_tar(const char *tapath, char *out, size_t cap) {
+    snprintf(out, cap, "%s", tapath);
+    g_tar_error[0] = '\0';
+    FILE *probe = fopen(tapath, "rb");
+    if (!probe) { snprintf(g_tar_error, sizeof g_tar_error, "cannot open"); return NULL; }
+    unsigned char m[6] = { 0 };
+    size_t n = fread(m, 1, 6, probe);
+    fclose(probe);
+    (void)n;
+    bool gz = (m[0] == 0x1f && m[1] == 0x8b);
+    bool xz = (m[0] == 0xfd && m[1] == 0x37 && m[2] == 0x7a && m[3] == 0x58 && m[4] == 0x5a && m[5] == 0x00);
+    if (xz) {
+        snprintf(g_tar_error, sizeof g_tar_error, "xz-compressed bootstrap.tar is not supported; repack as .tar or .tar.gz");
+        return NULL;
+    }
+    if (!gz) return tapath;
+
+    mkdir("/var/lib/gat0r", 0755);
+    char gun[512];
+    snprintf(gun, sizeof gun, "/var/lib/gat0r/bootstrap.ungz");
+    gzFile in = gzopen(tapath, "rb");
+    if (!in) { snprintf(g_tar_error, sizeof g_tar_error, "gzopen failed"); return NULL; }
+    FILE *fo = fopen(gun, "wb");
+    if (!fo) { gzclose(in); snprintf(g_tar_error, sizeof g_tar_error, "cannot write %s", gun); return NULL; }
+    char buf[16384];
+    int r;
+    while ((r = gzread(in, buf, sizeof buf)) > 0) fwrite(buf, 1, (size_t)r, fo);
+    bool bad = (r < 0);
+    fclose(fo);
+    gzclose(in);
+    if (bad) { snprintf(g_tar_error, sizeof g_tar_error, "gzread failed"); return NULL; }
+    snprintf(out, cap, "%s", gun);
+    return out;
+}
+
 bool gtr_extract_tar(const char *tarpath, const char *dest) {
-    FILE *f = fopen(tarpath, "rb");
-    if (!f) return false;
+    char prepared[512];
+    const char *src = prepare_tar(tarpath, prepared, sizeof prepared);
+    if (!src) return false;
+    FILE *f = fopen(src, "rb");
+    if (!f) { snprintf(g_tar_error, sizeof g_tar_error, "cannot open prepared tar"); return false; }
 
     unsigned char hdr[512];
     bool ok = true;
@@ -152,9 +202,25 @@ bool gtr_extract_tar(const char *tarpath, const char *dest) {
         } else if (type == '2') {
             unlink(full);
             if (symlink(link, full) != 0) ok = false;
+        } else if (type == '1') {
+            char target[1024];
+            snprintf(target, sizeof target, "%s/%s", dest, link);
+            unlink(full);
+            if (link(target, full) != 0) { ok = false; }
         } else if (type == '0' || type == '\0') {
             mkpath(full);
             consumed = true;
+            /* if something already lives at this path, keep it for restore */
+            if (access(full, F_OK) == 0) {
+                char backup[600];
+                mkdir("/var/lib/gat0r/overwritten", 0700);
+                static int seq = 0;
+                snprintf(backup, sizeof backup, "/var/lib/gat0r/overwritten/%u_%d.bak", (unsigned)time(NULL), seq++);
+                if (copy_file(full, backup)) {
+                    FILE *mf = fopen("/var/lib/gat0r/restore.map", "a");
+                    if (mf) { fprintf(mf, "%s\t%s\n", full, backup); fclose(mf); }
+                }
+            }
             FILE *out = fopen(full, "wb");
             if (!out) { ok = false; }
             else {
@@ -260,7 +326,7 @@ static int install_manifest(const char *dir, char *msg, size_t cap) {
             rc = run_quiet(argv);
         }
         append(msg, cap, "  pkg %-24s %s\n", p, rc == 0 ? "installed" : "failed");
-        if (rc == 0) ok++; else failed++;
+        if (rc == 0) { ok++; record_package(p); } else failed++;
     }
     fclose(f);
     if (failed) append(msg, cap, "  manifest: %d installed, %d failed\n", ok, failed);
@@ -313,7 +379,13 @@ GTRPostResult gtr_post_stage(const char *dir) {
     snprintf(g_manifest_path, sizeof g_manifest_path, "/var/lib/gat0r/bootstrap.files");
     r.bootstrap = gtr_extract_tar(tar, "/");
     g_manifest_path[0] = '\0';
-    append(r.message, sizeof r.message, "bootstrap: %s\n", r.bootstrap ? "extracted" : "failed");
+    append(r.message, sizeof r.message, "bootstrap: %s%s%s\n", r.bootstrap ? "extracted" : "failed",
+           (!r.bootstrap && gtr_tar_error()[0]) ? " — " : "",
+           (!r.bootstrap && gtr_tar_error()[0]) ? gtr_tar_error() : "");
+    if (r.bootstrap) {
+        /* gzip copy is an intermediate artifact */
+        unlink("/var/lib/gat0r/bootstrap.ungz");
+    }
 
     if (!r.bootstrap) {
         append(r.message, sizeof r.message, "stopping: nothing to install packages into\n");
@@ -400,9 +472,42 @@ static int cmp_desc(const void *a, const void *b) {
 
 /* Deletes exactly what the bootstrap manifest lists, then puts the original 
  * boot logo files back. Nothing outside the manifest is touched. */
+static void restore_overwritten(char *msg, size_t cap, int *removed) {
+    FILE *map = fopen("/var/lib/gat0r/restore.map", "r");
+    if (!map) return;
+    char target[512], backup[600];
+    while (fscanf(map, "%511s\t%599s", target, backup) == 2) {
+        if (copy_file(backup, target)) (*removed)++;
+        unlink(backup);
+    }
+    fclose(map);
+    unlink("/var/lib/gat0r/restore.map");
+    rmdir("/var/lib/gat0r/overwritten");
+}
+
 bool gtr_restore_rootfs(char *msg, size_t cap) {
-    FILE *mf = fopen("/var/lib/gat0r/bootstrap.files", "r");
     int removed = 0, failed = 0;
+
+    /* 1. purge packages we installed, while dpkg still exists */
+    const char *dpkg = tool("/usr/bin/dpkg", "/bin/dpkg");
+    FILE *pl = fopen("/var/lib/gat0r/packages.installed", "r");
+    int purged = 0;
+    if (pl && dpkg) {
+        char name[128];
+        while (fgets(name, sizeof name, pl)) {
+            size_t l = strlen(name);
+            while (l && (name[l-1] == '\n' || name[l-1] == '\r')) name[--l] = 0;
+            if (!l) continue;
+            char *argv[] = { (char *)dpkg, "--purge", name, NULL };
+            if (run_quiet(argv) == 0) purged++;
+        }
+    }
+    if (pl) fclose(pl);
+    unlink("/var/lib/gat0r/packages.installed");
+    append(msg, cap, "  packages purged: %d\n", purged);
+
+    /* 2. delete what the tarball placed */
+    FILE *mf = fopen("/var/lib/gat0r/bootstrap.files", "r");
     if (mf) {
         char *lines[8192];
         size_t n = 0;
@@ -422,6 +527,18 @@ bool gtr_restore_rootfs(char *msg, size_t cap) {
         unlink("/var/lib/gat0r/bootstrap.files");
     }
 
+    /* 3. put back anything the tarball overwrote */
+    restore_overwritten(msg, cap, &removed);
+
+    /* 4. revert the root password change */
+    if (access("/var/lib/gat0r/passwd.bak", F_OK) == 0) {
+        if (copy_file("/var/lib/gat0r/passwd.bak", "/etc/master.passwd")) {
+            append(msg, cap, "  password: reverted\n");
+        }
+        unlink("/var/lib/gat0r/passwd.bak");
+    }
+
+    /* 5. restore boot logos */
     FILE *map = fopen("/var/lib/gat0r/bootlogo.map", "r");
     if (map) {
         char target[512], backup[600];
@@ -453,25 +570,46 @@ int gtr_install_pms(const char *csv, char *msg, size_t cap) {
         append(msg, cap, "  package managers: apt-get missing (bootstrap first)\n");
         return 0;
     }
+    /* Package names confirmed against the vendor repositories where possible.
+     * Sileo: org.coolstar.sileo on repo.getsileo.app. The others are tried by
+     * their common names, first one that apt accepts wins. */
+    struct pm { const char *id; const char *names[4]; } pms[] = {
+        { "sileo",  { "org.coolstar.sileo", "sileo", NULL, NULL } },
+        { "zebra",  { "zebra", "xyz.willy.zebra", "org.zebra", NULL } },
+        { "cydia",  { "cydia", "org.saurik.cydia", NULL, NULL } },
+        { "melder", { "melder", "org.melder", "com.melder", NULL } },
+        { NULL, { NULL, NULL, NULL, NULL } }
+    };
     char copy[256];
     snprintf(copy, sizeof copy, "%s", csv);
     int ok = 0;
     char *save = NULL;
-    for (char *name = strtok_r(copy, ",", &save); name;
-         name = strtok_r(NULL, ",", &save)) {
-        while (*name == ' ') name++;
-        char *end = name + strlen(name);
-        while (end > name && end[-1] == ' ') *--end = '\0';
-        if (!*name) continue;
-        if (package_present(name)) {
-            append(msg, cap, "  pm  %-16s present\n", name);
-            ok++;
-            continue;
+    for (char *wanted = strtok_r(copy, ",", &save); wanted;
+         wanted = strtok_r(NULL, ",", &save)) {
+        while (*wanted == ' ') wanted++;
+        char *e = wanted + strlen(wanted);
+        while (e > wanted && e[-1] == ' ') *--e = '\0';
+        if (!*wanted) continue;
+        struct pm *m = NULL;
+        for (int i = 0; pms[i].id; i++) if (!strcmp(pms[i].id, wanted)) { m = &pms[i]; break; }
+        if (!m) { append(msg, cap, "  pm  %-16s unknown id\n", wanted); continue; }
+
+        bool done = false;
+        for (int k = 0; m->names[k] && !done; k++) {
+            const char *nm = m->names[k];
+            if (package_present(nm)) {
+                append(msg, cap, "  pm  %-16s present (%s)\n", wanted, nm);
+                record_package(nm);
+                ok++; done = true; break;
+            }
+            char *argv[] = { (char *)apt, "-y", "install", (char *)nm, NULL };
+            if (run_quiet(argv) == 0) {
+                append(msg, cap, "  pm  %-16s installed (%s)\n", wanted, nm);
+                record_package(nm);
+                ok++; done = true;
+            }
         }
-        char *argv[] = { (char *)apt, "-y", "install", name, NULL };
-        int rc = run_quiet(argv);
-        append(msg, cap, "  pm  %-16s %s\n", name, rc == 0 ? "installed" : "failed");
-        if (rc == 0) ok++;
+        if (!done) append(msg, cap, "  pm  %-16s failed: no candidate name resolved\n", wanted);
     }
     return ok;
 }
@@ -492,20 +630,50 @@ bool gtr_set_password(const char *user, const char *password, char *msg, size_t 
         copy_file(path, "/var/lib/gat0r/passwd.bak");
     }
 
-    // DES crypt (13 chars) is what the iOS 11 passwd(1) checks against.
+    /* Which hash format? If this libc can produce SHA-512 crypt ($6$) and the
+     * bootstrap's passwd binary knows about it (or isn't installed yet), use
+     * SHA-512; otherwise fall back to DES, which every iOS 11 passwd accepts. */
     static const char salt_chars[] =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./";
-    char salt[3];
     unsigned seed = (unsigned)time(NULL) ^ (unsigned)getpid();
-    salt[0] = salt_chars[seed % 64];
-    salt[1] = salt_chars[(seed / 64) % 64];
-    salt[2] = 0;
+    char probe_salt[40];
+    snprintf(probe_salt, sizeof probe_salt, "$6$gtrprobe$");
+    char *probe = crypt(password, probe_salt);
+    bool libc_sha512 = probe && strncmp(probe, "$6$", 3) == 0;
+
+    bool passwd_knows_sha512 = true;
+    const char *pwbin = tool("/usr/bin/passwd", "/bin/passwd");
+    if (pwbin) {
+        passwd_knows_sha512 = false;
+        FILE *pf = fopen(pwbin, "rb");
+        if (pf) {
+            char hay[65536];
+            size_t n = fread(hay, 1, sizeof hay, pf);
+            fclose(pf);
+            for (size_t i = 0; i + 3 <= n; i++)
+                if (!memcmp(hay + i, "$6$", 3)) { passwd_knows_sha512 = true; break; }
+        }
+    }
+
+    char salt[48];
+    if (libc_sha512 && passwd_knows_sha512) {
+        char s[17];
+        for (int i = 0; i < 16; i++) s[i] = salt_chars[(seed >> (i % 4)) * 7 + (unsigned)i * 13 & 63];
+        s[16] = 0;
+        snprintf(salt, sizeof salt, "$6$%s$", s);
+    } else {
+        salt[0] = salt_chars[seed % 64];
+        salt[1] = salt_chars[(seed / 64) % 64];
+        salt[2] = 0;
+    }
     char *hash = crypt(password, salt);
     if (!hash || hash[0] == '*') {
         fclose(in);
         append(msg, cap, "  password: crypt failed\n");
         return false;
     }
+    append(msg, cap, "  password: scheme %s\n",
+           strncmp(hash, "$6$", 3) == 0 ? "sha512" : "des");
 
     char tmp[] = "/etc/master.passwd.gtr.XXXXXX";
     int tfd = mkstemp(tmp);
