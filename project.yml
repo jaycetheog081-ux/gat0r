@@ -107,6 +107,10 @@ targets:
         buildPhase: resources
         includes:
           - "*.png"
+      - path: bootstrap/debs
+        buildPhase: resources
+        includes:
+          - "*.deb"
 
     preBuildScripts:
       - name: "Verify architecture"
