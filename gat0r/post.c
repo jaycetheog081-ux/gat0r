@@ -394,6 +394,21 @@ GTRPostResult gtr_post_stage(const char *dir) {
 
     append(r.message, sizeof r.message, "bundled debs:\n");
     int bundled = install_bundled_debs(dir, r.message, sizeof r.message);
+    {
+        char sub[1024];
+        snprintf(sub, sizeof sub, "%s/debs", dir);
+        bundled += install_bundled_debs(sub, r.message, sizeof r.message);
+    }
+    /* bundled packages may want deps the bootstrap repos know (e.g. libswift
+       for Sileo on iOS 11); let APT settle them before the manifest step. */
+    {
+        const char *aptf = tool("/usr/bin/apt-get", "/bin/apt-get");
+        if (aptf) {
+            char *argv[] = { (char *)aptf, "-y", "-f", "install", NULL };
+            int frc = run_quiet(argv);
+            append(r.message, sizeof r.message, "apt -f: %s\n", frc == 0 ? "ok" : "incomplete");
+        }
+    }
 
     append(r.message, sizeof r.message, "manifest:\n");
     int from_manifest = install_manifest(dir, r.message, sizeof r.message);
@@ -577,7 +592,6 @@ int gtr_install_pms(const char *csv, char *msg, size_t cap) {
         { "sileo",  { "org.coolstar.sileo", "sileo", NULL, NULL } },
         { "zebra",  { "zebra", "xyz.willy.zebra", "org.zebra", NULL } },
         { "cydia",  { "cydia", "org.saurik.cydia", NULL, NULL } },
-        { "melder", { "melder", "org.melder", "com.melder", NULL } },
         { NULL, { NULL, NULL, NULL, NULL } }
     };
     char copy[256];

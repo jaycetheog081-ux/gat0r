@@ -30,7 +30,7 @@ final class JailbreakCoordinator {
     /// Package managers the user ticked (ids used by APT).
     var selectedPackageManagers: [String] {
         let v = UserDefaults.standard.stringArray(forKey: "gat0r.pms") ?? ["sileo"]
-        return v.filter { ["cydia", "sileo", "zebra", "melder"].contains($0) }
+        return v.filter { ["cydia", "sileo", "zebra"].contains($0) }
     }
 
     /// Password set for root (the `su` password). Empty disables the step.

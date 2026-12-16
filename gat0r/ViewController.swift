@@ -66,7 +66,7 @@ final class ViewController: UIViewController {
     private let jawButton = UIButton(type: .system)
     private let restoreButton = UIButton(type: .system)
     private let optionsCard = UIView()
-    private let pmNames = ["cydia", "sileo", "zebra", "melder"]
+    private let pmNames = ["cydia", "sileo", "zebra"]
     private var pmButtons: [UIButton] = []
     private let pwField = UITextField()
 

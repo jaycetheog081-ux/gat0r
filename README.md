@@ -160,6 +160,27 @@ Only Sileo's id was confirmed from a live repo index in this environment; the
 others fall through the candidate list and log which name resolved or that
 none did. Bundle a `.deb` locally and it is used before APT is consulted.
 
+## Bundled package manager debs
+
+`bootstrap/debs/` now carries them, so they install offline and before APT is
+consulted (prefix controls order):
+
+| file | package | sourced from |
+|---|---|---|
+| `00-lz4_1.7.5-1.deb` | lz4 | repo.getsileo.app/pool |
+| `01-libzstd1_1.5.0.deb` | libzstd1 | repo.getsileo.app/pool |
+| `02-cydia_1.1.41.deb` | cydia 1.1.41 | apt.bingner.com/debs/1443.00 |
+| `03-zebra_1.1.36.deb` | xyz.willy.zebra 1.1.36 | getzbra.com/repo/pool |
+| `04-sileo_2.5.1.deb` | org.coolstar.sileo 2.5.1 | repo.getsileo.app/pool |
+
+Melder was dropped from the UI and the candidate table.
+
+Notes: all are `iphoneos-arm`; arm64e devices run the arm slice. Sileo 2.5.1
+declares `org.swift.libswift (>=5.0)` for iOS 11 and the deb does not embed
+Swift, so `apt-get -f install` runs right after the bundled debs to settle it
+if the bootstrap repos carry libswift. Cydia pulls `cydia-lproj` and friends
+the same way.
+
 ## Restore, bootstrap and password notes
 
 - bootstrap.tar may be plain ustar or gzip; xz is refused with a named error
