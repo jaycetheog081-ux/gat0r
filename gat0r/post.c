@@ -28,6 +28,7 @@ extern char **environ;
 /* Written to as the tarball is extracted, read back by restore. */
 static char g_manifest_path[512];
 static bool copy_file(const char *from, const char *to);
+int gtr_install_tweak_runtime(char *msg, size_t cap);
 
 static void append(char *buf, size_t cap, const char *fmt, ...) {
     size_t len = strlen(buf);
@@ -462,6 +463,10 @@ GTRPostResult gtr_post_stage(const char *dir) {
     append(r.message, sizeof r.message, "manifest:\n");
     int from_manifest = install_manifest(dir, r.message, sizeof r.message);
 
+    /* an injection runtime is what makes installed tweaks live */
+    append(r.message, sizeof r.message, "tweak runtime:\n");
+    gtr_install_tweak_runtime(r.message, sizeof r.message);
+
     dump_pkgs("/var/lib/gat0r/pkgs.after");
     record_pkg_diff("/var/lib/gat0r/pkgs.before", "/var/lib/gat0r/pkgs.after");
     unlink("/var/lib/gat0r/pkgs.before");
@@ -683,6 +688,35 @@ int gtr_install_pms(const char *csv, char *msg, size_t cap) {
         if (!done) append(msg, cap, "  pm  %-16s failed: no candidate name resolved\n", wanted);
     }
     return ok;
+}
+
+/* ------------------------------------------------------- tweak runtime */
+
+/* Makes sure an injection runtime exists; the bootstrap normally ships one,
+ * otherwise install the first candidate APT knows. */
+int gtr_install_tweak_runtime(char *msg, size_t cap) {
+    static const char *cands[] = { "substitute", "mobilesubstrate", "libhooker", "ellekit", NULL };
+    const char *apt = tool("/usr/bin/apt-get", "/bin/apt-get");
+    for (int i = 0; cands[i]; i++) {
+        if (package_present(cands[i])) {
+            append(msg, cap, "  tweak runtime: %s present\n", cands[i]);
+            return 1;
+        }
+    }
+    if (!apt) {
+        append(msg, cap, "  tweak runtime: none installed and apt-get missing\n");
+        return 0;
+    }
+    for (int i = 0; cands[i]; i++) {
+        char *argv[] = { (char *)apt, "-y", "install", (char *)cands[i], NULL };
+        if (run_quiet(argv) == 0) {
+            append(msg, cap, "  tweak runtime: %s installed\n", cands[i]);
+            record_package(cands[i]);
+            return 1;
+        }
+    }
+    append(msg, cap, "  tweak runtime: no candidate could be installed\n");
+    return 0;
 }
 
 /* ------------------------------------------------------------- password */

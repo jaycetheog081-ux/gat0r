@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "post.h"
+#include "tweaks.h"
 
 /* Result handed back to Swift. All fields are meaningful only when success. */
 typedef struct {

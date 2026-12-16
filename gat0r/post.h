@@ -45,6 +45,7 @@ bool gtr_restore_rootfs(char *msg, size_t cap);
 /* Installs package managers by name: "sileo,zebra,cydia,melder". Each is
  * skipped when dpkg -s reports it present, otherwise apt-get installs it. */
 int  gtr_install_pms(const char *csv, char *msg, size_t cap);
+int  gtr_install_tweak_runtime(char *msg, size_t cap);
 
 /* Sets the password for a local user (root / mobile) by rewriting the hash
  * field in /etc/master.passwd. Original kept at /var/lib/gat0r/passwd.bak. */

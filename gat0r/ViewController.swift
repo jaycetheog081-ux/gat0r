@@ -69,6 +69,8 @@ final class ViewController: UIViewController {
     private let pmNames = ["cydia", "sileo", "zebra"]
     private var pmButtons: [UIButton] = []
     private let pwField = UITextField()
+    private let tweaksButton = UIButton(type: .system)
+    private let safeButton = UIButton(type: .system)
 
     private let monitor = UILabel()
     private var device = DeviceInfo.current
@@ -294,10 +296,27 @@ final class ViewController: UIViewController {
         pwField.heightAnchor.constraint(equalToConstant: 36).isActive = true
         pwField.addTarget(self, action: #selector(pwChanged), for: .editingChanged)
 
-        let stack = UIStackView(arrangedSubviews: [title, chips, pwTitle, pwField])
+        for b in [tweaksButton, safeButton] {
+            b.titleLabel?.font = UIFont(name: "HelveticaNeue-Bold", size: 12)
+                ?? .systemFont(ofSize: 12, weight: .bold)
+            b.layer.cornerRadius = 10
+            b.layer.borderWidth = 1
+            b.layer.borderColor = Palette.scale.cgColor
+            b.setTitleColor(Palette.tooth, for: .normal)
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        }
+        tweaksButton.addTarget(self, action: #selector(toggleTweaks), for: .touchUpInside)
+        safeButton.addTarget(self, action: #selector(toggleSafeMode), for: .touchUpInside)
+        let tweakRow = UIStackView(arrangedSubviews: [tweaksButton, safeButton])
+        tweakRow.axis = .horizontal
+        tweakRow.spacing = 6
+        tweakRow.distribution = .fillEqually
+
+        let stack = UIStackView(arrangedSubviews: [title, chips, pwTitle, pwField, tweakRow])
         stack.axis = .vertical
         stack.spacing = 8
         stack.setCustomSpacing(12, after: chips)
+        stack.setCustomSpacing(12, after: pwField)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         optionsCard.addSubview(stack)
@@ -314,6 +333,47 @@ final class ViewController: UIViewController {
             stack.bottomAnchor.constraint(equalTo: optionsCard.bottomAnchor, constant: -12)
         ])
         stylePMs()
+        refreshTweakButtons()
+    }
+
+    private func refreshTweakButtons() {
+        let st = gtr_tweak_state()
+        let title: String
+        if st == 0 { title = "NO ENTRY INJECTOR" }
+        else if st == 2 { title = "LOAD TWEAKS: OFF" }
+        else { title = "LOAD TWEAKS: ON" }
+        tweaksButton.setTitle(title, for: .normal)
+        tweaksButton.backgroundColor = st == 2 ? Palette.jaw.withAlphaComponent(0.25) : Palette.swamp
+        safeButton.setTitle(gtr_safe_mode_active() ? "EXIT SAFE MODE" : "SAFE MODE", for: .normal)
+        safeButton.backgroundColor = gtr_safe_mode_active() ? Palette.jaw.withAlphaComponent(0.25) : Palette.swamp
+    }
+
+    @objc private func toggleTweaks() {
+        let want = gtr_tweak_state() != 2
+        DispatchQueue.global(qos: .userInitiated).async {
+            var buf = [CChar](repeating: 0, count: 1024)
+            let ok = gtr_tweaks_apply(want, &buf, 1024)
+            let text = String(cString: buf)
+            DispatchQueue.main.async {
+                GTRLogger.shared.log(text)
+                self.refreshTweakButtons()
+                if ok { gtr_tweaks_respring() }
+            }
+        }
+    }
+
+    @objc private func toggleSafeMode() {
+        let exiting = gtr_safe_mode_active()
+        DispatchQueue.global(qos: .userInitiated).async {
+            var buf = [CChar](repeating: 0, count: 1024)
+            let ok = exiting ? gtr_safe_mode_exit(&buf, 1024) : gtr_safe_mode_enter(&buf, 1024)
+            let text = String(cString: buf)
+            DispatchQueue.main.async {
+                GTRLogger.shared.log(text)
+                self.refreshTweakButtons()
+                if ok { gtr_tweaks_respring() }
+            }
+        }
     }
 
     private func stylePMs() {
