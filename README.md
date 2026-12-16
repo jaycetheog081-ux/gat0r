@@ -160,26 +160,43 @@ Only Sileo's id was confirmed from a live repo index in this environment; the
 others fall through the candidate list and log which name resolved or that
 none did. Bundle a `.deb` locally and it is used before APT is consulted.
 
-## Bundled package manager debs
+## Bundled debs (complete closure we could reach)
 
-`bootstrap/debs/` now carries them, so they install offline and before APT is
-consulted (prefix controls order):
+`bootstrap/debs/` — 17 debs, installed alphabetically before APT is
+consulted (prefix = order):
 
-| file | package | sourced from |
+| file | package | source |
 |---|---|---|
 | `00-lz4_1.7.5-1.deb` | lz4 | repo.getsileo.app/pool |
 | `01-libzstd1_1.5.0.deb` | libzstd1 | repo.getsileo.app/pool |
-| `02-cydia_1.1.41.deb` | cydia 1.1.41 | apt.bingner.com/debs/1443.00 |
-| `03-zebra_1.1.36.deb` | xyz.willy.zebra 1.1.36 | getzbra.com/repo/pool |
-| `04-sileo_2.5.1.deb` | org.coolstar.sileo 2.5.1 | repo.getsileo.app/pool |
+| `02-lzma_4.32.7-5.deb` | lzma (=4.32.7-5, xz needs this) | apt.bingner.com/debs/1443.00 |
+| `03-coreutils-bin_8.31-1.deb` | coreutils-bin | apt.bingner.com/debs/1443.00 |
+| `04-findutils_4.6.0-2.deb` | findutils | apt.bingner.com/debs/1443.00 |
+| `05-darwintools_1-1.deb` | darwintools | apt.bingner.com/debs/1443.00 |
+| `06-debianutils_4.8.6-1.deb` | debianutils | apt.bingner.com/debs/1443.00 |
+| `07-sed_4.5-1.deb` | sed | apt.bingner.com/debs/1443.00 |
+| `08-shell-cmds_118-1.deb` | shell-cmds | apt.bingner.com/debs/1443.00 |
+| `09-system-cmds_790.30.1-2.deb` | system-cmds | apt.bingner.com/debs/1443.00 |
+| `10-uikittools_1.1.23-1.deb` | uikittools | apt.bingner.com/debs/1443.00 |
+| `11-xz_5.2.4-1.deb` | xz | apt.bingner.com/debs/1443.00 |
+| `12-org.thebigboss.repo.icons_1.0.deb` | repo icons | apt.bingner.com/debs/1443.00 |
+| `13-cydia-lproj_1.1.32~b1.deb` | cydia-lproj | apt.bingner.com/debs/1443.00 |
+| `14-cydia_1.1.41.deb` | cydia | apt.bingner.com/debs/1443.00 |
+| `15-zebra_1.1.36.deb` | xyz.willy.zebra | getzbra.com/repo/pool |
+| `16-sileo_2.5.1.deb` | org.coolstar.sileo | repo.getsileo.app/pool |
 
-Melder was dropped from the UI and the candidate table.
+Dependency closure checked against every control file. Remaining needs are
+supplied by the bootstrap tarball (dpkg >= 1.19.4-1, apt >= 1.8.2, coreutils,
+bash, firmware / firmware-sbin) and one exception:
 
-Notes: all are `iphoneos-arm`; arm64e devices run the arm slice. Sileo 2.5.1
-declares `org.swift.libswift (>=5.0)` for iOS 11 and the deb does not embed
-Swift, so `apt-get -f install` runs right after the bundled debs to settle it
-if the bootstrap repos carry libswift. Cydia pulls `cydia-lproj` and friends
-the same way.
+- **Sileo on iOS 11 wants `org.swift.libswift (>= 5.0)`** (and its deb does not
+  embed Swift). That package lives on BigBoss (`apt.thebigboss.org`), which
+  did not answer from this environment — HTTP 000 / 404 mirrors. It is not
+  bundled; `apt-get -f install` fetches it only if the bootstrap's sources
+  list includes BigBoss.
+- Substrate/Substitute, preferenceloader, applist, rocketbootstrap are also
+  BigBoss-side; Electra's bootstrap supplies a substrate substitute, the rest
+  stay in `packages.txt` for APT.
 
 ## Restore, bootstrap and password notes
 
