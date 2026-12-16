@@ -80,6 +80,53 @@ static void record_package(const char *name) {
     if (f) { fprintf(f, "%s\n", name); fclose(f); }
 }
 
+static const char *tool(const char *a, const char *b);
+
+/* dpkg-query -W -f '${Package}\n' > path */
+static int dump_pkgs(const char *path) {
+    const char *q = tool("/usr/bin/dpkg-query", "/bin/dpkg-query");
+    if (!q) return -1;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, path,
+                                     O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    pid_t pid = 0; int st = 0;
+    char *argv[] = { (char *)q, "-W", "-f", "${Package}\n", NULL };
+    int rc = posix_spawn(&pid, q, &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) return -1;
+    if (waitpid(pid, &st, 0) < 0) return -1;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+}
+
+static bool in_list(const char *path, const char *name) {
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    char line[160];
+    bool hit = false;
+    while (fgets(line, sizeof line, f)) {
+        size_t l = strlen(line);
+        while (l && (line[l-1] == '\n' || line[l-1] == '\r')) line[--l] = 0;
+        if (!strcmp(line, name)) { hit = true; break; }
+    }
+    fclose(f);
+    return hit;
+}
+
+/* Records every package present after but not before (bundled debs included). */
+static void record_pkg_diff(const char *before, const char *after) {
+    FILE *f = fopen(after, "r");
+    if (!f) return;
+    char line[160];
+    while (fgets(line, sizeof line, f)) {
+        size_t l = strlen(line);
+        while (l && (line[l-1] == '\n' || line[l-1] == '\r')) line[--l] = 0;
+        if (!l) continue;
+        if (!in_list(before, line)) record_package(line);
+    }
+    fclose(f);
+}
+
 static const char *tool(const char *a, const char *b) {
     if (access(a, X_OK) == 0) return a;
     if (access(b, X_OK) == 0) return b;
@@ -369,6 +416,8 @@ GTRPostResult gtr_post_stage(const char *dir) {
         return r;
     }
 
+    dump_pkgs("/var/lib/gat0r/pkgs.before");
+
     char tar[1024];
     if (!find_file(dir, ".tar", tar, sizeof tar)) {
         append(r.message, sizeof r.message,
@@ -412,6 +461,11 @@ GTRPostResult gtr_post_stage(const char *dir) {
 
     append(r.message, sizeof r.message, "manifest:\n");
     int from_manifest = install_manifest(dir, r.message, sizeof r.message);
+
+    dump_pkgs("/var/lib/gat0r/pkgs.after");
+    record_pkg_diff("/var/lib/gat0r/pkgs.before", "/var/lib/gat0r/pkgs.after");
+    unlink("/var/lib/gat0r/pkgs.before");
+    unlink("/var/lib/gat0r/pkgs.after");
 
     r.packages = (bundled + from_manifest) > 0;
     append(r.message, sizeof r.message, "packages: %d installed\n", bundled + from_manifest);
@@ -508,12 +562,15 @@ bool gtr_restore_rootfs(char *msg, size_t cap) {
     FILE *pl = fopen("/var/lib/gat0r/packages.installed", "r");
     int purged = 0;
     if (pl && dpkg) {
-        char name[128];
-        while (fgets(name, sizeof name, pl)) {
-            size_t l = strlen(name);
-            while (l && (name[l-1] == '\n' || name[l-1] == '\r')) name[--l] = 0;
-            if (!l) continue;
-            char *argv[] = { (char *)dpkg, "--purge", name, NULL };
+        char names[512][128];
+        int n = 0;
+        while (n < 512 && fgets(names[n], sizeof names[0], pl)) {
+            size_t l = strlen(names[n]);
+            while (l && (names[n][l-1] == '\n' || names[n][l-1] == '\r')) names[n][--l] = 0;
+            if (l) n++;
+        }
+        for (int i = n - 1; i >= 0; i--) {
+            char *argv[] = { (char *)dpkg, "--purge", names[i], NULL };
             if (run_quiet(argv) == 0) purged++;
         }
     }
